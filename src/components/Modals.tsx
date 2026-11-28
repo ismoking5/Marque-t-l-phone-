@@ -306,16 +306,20 @@ export function WithdrawModal({
   isOpen,
   onClose,
   userProfile,
+  hasInvested = false,
   settings,
   onSubmitWithdraw,
   onConfigureWithdrawalAccount,
+  onGoToProducts,
 }: {
   isOpen: boolean;
   onClose: () => void;
   userProfile: UserProfile | null;
+  hasInvested?: boolean;
   settings: PlatformSettings;
   onSubmitWithdraw: (amount: number, method: string, account: string) => Promise<void>;
   onConfigureWithdrawalAccount?: () => void;
+  onGoToProducts?: () => void;
 }) {
   const [amountInput, setAmountInput] = useState('');
   const [method, setMethod] = useState(userProfile?.withdrawalMethod || 'Orange Money Burkina');
@@ -361,9 +365,17 @@ export function WithdrawModal({
         'TMoney / Flooz',
       ];
 
+  const canWithdraw = hasInvested || (userProfile?.totalInvested || 0) > 0;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!canWithdraw) {
+      setErrorMsg(
+        "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
+      );
+      return;
+    }
     if (numericAmount < minWithdrawal) {
       setErrorMsg(`Le montant minimum de retrait est de ${formatCFA(minWithdrawal)}.`);
       return;
@@ -425,6 +437,30 @@ export function WithdrawModal({
               </p>
             </div>
           </div>
+
+          {!canWithdraw && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
+                <p className="font-semibold leading-relaxed">
+                  Achat de produit requis : vous devez investir dans au moins un produit VIP avant
+                  de pouvoir lancer un retrait.
+                </p>
+              </div>
+              {onGoToProducts && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onGoToProducts();
+                  }}
+                  className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#0F172A] text-[#F5C533] text-xs font-bold cursor-pointer"
+                >
+                  Acheter un produit
+                </button>
+              )}
+            </div>
+          )}
 
           {errorMsg && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center gap-2">

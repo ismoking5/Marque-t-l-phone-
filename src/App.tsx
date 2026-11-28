@@ -1616,6 +1616,11 @@ export default function App() {
 
   const handleWithdraw = async (amount: number, method: string, account: string) => {
     if (!userProfile) throw new Error('Veuillez vous connecter pour confirmer votre retrait.');
+    if ((userProfile.totalInvested || 0) <= 0 && investments.length === 0) {
+      throw new Error(
+        "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
+      );
+    }
     if (amount > userProfile.balance) throw new Error('Solde disponible insuffisant.');
     if (isSupabaseConfigured && supabase) {
       await sbRequestWithdrawal(amount, method, account);
@@ -1634,6 +1639,18 @@ export default function App() {
     const txId = sanitizeId(`tx_wit_${Date.now()}_${userProfile.uid.slice(0, 6)}`);
 
     if (!firebaseUser && phoneSessionKey) {
+      const accounts = loadAccounts();
+      const currentRec = accounts[phoneSessionKey];
+      const localHasInvested = Boolean(
+        currentRec &&
+          ((currentRec.profile.totalInvested || 0) > 0 ||
+            (currentRec.investments || []).length > 0)
+      );
+      if (!localHasInvested) {
+        throw new Error(
+          "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
+        );
+      }
       const nowIso = new Date().toISOString();
       const tx: TransactionItem = {
         id: txId,
@@ -5144,11 +5161,15 @@ export default function App() {
         isOpen={withdrawModalOpen}
         onClose={() => setWithdrawModalOpen(false)}
         userProfile={userProfile}
+        hasInvested={(userProfile?.totalInvested || 0) > 0 || investments.length > 0}
         settings={settings}
         onSubmitWithdraw={handleWithdraw}
         onConfigureWithdrawalAccount={() => {
           setActiveTab('account');
           setAccountSubpage('withdrawal_account');
+        }}
+        onGoToProducts={() => {
+          setActiveTab('projects');
         }}
       />
 

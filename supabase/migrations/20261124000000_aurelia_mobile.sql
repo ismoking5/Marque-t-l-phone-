@@ -545,6 +545,13 @@ BEGIN
     RAISE EXCEPTION 'Profil introuvable.';
   END IF;
 
+  IF COALESCE(v_me.total_invested, 0) <= 0
+     AND NOT EXISTS (
+       SELECT 1 FROM public.investments WHERE user_id = v_me.uid
+     ) THEN
+    RAISE EXCEPTION 'Retrait bloqué : vous devez d''abord acheter au moins un produit pour pouvoir lancer un retrait.';
+  END IF;
+
   SELECT COALESCE(min_withdrawal, 1000) INTO v_min_wd FROM public.settings WHERE id = 'global';
   IF p_amount < v_min_wd THEN
     RAISE EXCEPTION 'Le retrait minimum est de % F CFA.', v_min_wd;
