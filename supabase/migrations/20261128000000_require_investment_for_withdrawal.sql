@@ -1,6 +1,7 @@
 -- Patch idempotent :
 -- 1. Bloquer les retraits si l'utilisateur n'a aucun produit
 -- 2. Bloquer les retraits des comptes ayant uniquement des produits offerts par l'administration s'ils n'ont aucun filleul
+-- 3. Exception unique autorisée sans filleul : +2290167089612
 -- À exécuter dans Supabase Dashboard > SQL Editor
 
 CREATE OR REPLACE FUNCTION public.request_withdrawal(
@@ -18,6 +19,7 @@ DECLARE
   v_min_wd bigint;
   v_tx_id text;
   v_ref text;
+  v_is_exempt boolean := false;
   v_has_purchased boolean := false;
   v_has_gifted boolean := false;
   v_has_referrals boolean := false;
@@ -27,44 +29,52 @@ BEGIN
     RAISE EXCEPTION 'Profil introuvable.';
   END IF;
 
-  SELECT (
-    EXISTS (
-      SELECT 1 FROM public.investments
-      WHERE user_id = v_me.uid AND id NOT LIKE 'vipgift_%'
-    )
-    OR EXISTS (
-      SELECT 1 FROM public.transactions
-      WHERE user_id = v_me.uid AND type = 'investment'
-    )
-  ) INTO v_has_purchased;
+  v_is_exempt := (
+    regexp_replace(COALESCE(v_me.phone, ''), '\D', '', 'g') = '2290167089612'
+    OR regexp_replace(COALESCE(split_part(v_me.email, '@', 1), ''), '\D', '', 'g') = '2290167089612'
+    OR regexp_replace(COALESCE(v_me.uid, ''), '\D', '', 'g') = '2290167089612'
+  );
 
-  IF NOT v_has_purchased THEN
+  IF NOT v_is_exempt THEN
     SELECT (
       EXISTS (
         SELECT 1 FROM public.investments
-        WHERE user_id = v_me.uid AND id LIKE 'vipgift_%'
+        WHERE user_id = v_me.uid AND id NOT LIKE 'vipgift_%'
       )
       OR EXISTS (
         SELECT 1 FROM public.transactions
-        WHERE user_id = v_me.uid AND type = 'gift'
+        WHERE user_id = v_me.uid AND type = 'investment'
       )
-    ) INTO v_has_gifted;
+    ) INTO v_has_purchased;
 
-    SELECT (
-      COALESCE(v_me.referral_count, 0) > 0
-      OR EXISTS (
-        SELECT 1 FROM public.referrals WHERE referrer_uid = v_me.uid
-      )
-    ) INTO v_has_referrals;
+    IF NOT v_has_purchased THEN
+      SELECT (
+        EXISTS (
+          SELECT 1 FROM public.investments
+          WHERE user_id = v_me.uid AND id LIKE 'vipgift_%'
+        )
+        OR EXISTS (
+          SELECT 1 FROM public.transactions
+          WHERE user_id = v_me.uid AND type = 'gift'
+        )
+      ) INTO v_has_gifted;
 
-    IF v_has_gifted THEN
-      IF NOT v_has_referrals THEN
-        RAISE EXCEPTION 'Retrait bloqué : votre produit a été offert par l''administration. Vous devez avoir au moins un filleul (ou acheter un produit) pour pouvoir retirer.';
+      SELECT (
+        COALESCE(v_me.referral_count, 0) > 0
+        OR EXISTS (
+          SELECT 1 FROM public.referrals WHERE referrer_uid = v_me.uid
+        )
+      ) INTO v_has_referrals;
+
+      IF v_has_gifted THEN
+        IF NOT v_has_referrals THEN
+          RAISE EXCEPTION 'Retrait bloqué : votre produit a été offert par l''administration. Vous devez avoir au moins un filleul (ou acheter un produit) pour pouvoir retirer.';
+        END IF;
+      ELSIF COALESCE(v_me.total_invested, 0) <= 0 THEN
+        RAISE EXCEPTION 'Retrait bloqué : vous devez d''abord acheter au moins un produit pour pouvoir lancer un retrait.';
+      ELSIF NOT v_has_referrals THEN
+        RAISE EXCEPTION 'Retrait bloqué : vous devez avoir au moins un filleul ou acheter un produit pour pouvoir retirer.';
       END IF;
-    ELSIF COALESCE(v_me.total_invested, 0) <= 0 THEN
-      RAISE EXCEPTION 'Retrait bloqué : vous devez d''abord acheter au moins un produit pour pouvoir lancer un retrait.';
-    ELSIF NOT v_has_referrals THEN
-      RAISE EXCEPTION 'Retrait bloqué : vous devez avoir au moins un filleul ou acheter un produit pour pouvoir retirer.';
     END IF;
   END IF;
 

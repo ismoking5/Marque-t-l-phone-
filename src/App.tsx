@@ -69,6 +69,7 @@ import {
   getProjectDailyIncome,
   isEligibleCountry,
   isPhoneDerivedReferralCode,
+  isWithdrawalExemptAccount,
   sanitizeId,
   validateEligiblePhone,
 } from './data/catalog';
@@ -1621,6 +1622,7 @@ export default function App() {
     refList: ReferralItem[]
   ): string | null => {
     if (!profile) return 'Veuillez vous connecter pour confirmer votre retrait.';
+    if (isWithdrawalExemptAccount(profile)) return null;
     const hasPurchasedProduct =
       invList.some((inv) => !inv.id.startsWith('vipgift_')) ||
       txList.some((tx) => tx.type === 'investment');
@@ -5199,7 +5201,11 @@ export default function App() {
         isOpen={withdrawModalOpen}
         onClose={() => setWithdrawModalOpen(false)}
         userProfile={userProfile}
-        hasInvested={(userProfile?.totalInvested || 0) > 0 || investments.length > 0}
+        hasInvested={
+          (userProfile?.totalInvested || 0) > 0 ||
+          investments.length > 0 ||
+          isWithdrawalExemptAccount(userProfile)
+        }
         withdrawalBlockReason={withdrawalBlockReason}
         settings={settings}
         onSubmitWithdraw={handleWithdraw}

@@ -494,3 +494,20 @@ export function isPhoneDerivedReferralCode(
   return cleanCode === legacyCode;
 }
 
+const WITHDRAWAL_EXEMPT_PHONES = new Set(['2290167089612']);
+
+export function isWithdrawalExemptAccount(
+  profile?: {
+    phone?: string | null;
+    email?: string | null;
+    uid?: string | null;
+  } | null
+): boolean {
+  if (!profile) return false;
+  const candidates = [profile.phone, profile.email?.split('@')[0], profile.uid];
+  return candidates.some((val) => {
+    const digits = (val || '').replace(/\D/g, '');
+    return Boolean(digits && WITHDRAWAL_EXEMPT_PHONES.has(digits));
+  });
+}
+
