@@ -9,11 +9,26 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  type Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
+import { isSupabaseConfigured } from './supabase';
 
 const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db: Firestore = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
 
@@ -79,7 +94,9 @@ async function testConnection() {
   }
 }
 
-testConnection();
+if (!isSupabaseConfigured) {
+  void testConnection();
+}
 
 export async function signInWithGooglePopup() {
   return signInWithPopup(auth, googleProvider);
