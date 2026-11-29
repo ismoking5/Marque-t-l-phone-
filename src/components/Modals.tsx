@@ -307,19 +307,23 @@ export function WithdrawModal({
   onClose,
   userProfile,
   hasInvested = false,
+  withdrawalBlockReason = null,
   settings,
   onSubmitWithdraw,
   onConfigureWithdrawalAccount,
   onGoToProducts,
+  onGoToTeam,
 }: {
   isOpen: boolean;
   onClose: () => void;
   userProfile: UserProfile | null;
   hasInvested?: boolean;
+  withdrawalBlockReason?: string | null;
   settings: PlatformSettings;
   onSubmitWithdraw: (amount: number, method: string, account: string) => Promise<void>;
   onConfigureWithdrawalAccount?: () => void;
   onGoToProducts?: () => void;
+  onGoToTeam?: () => void;
 }) {
   const [amountInput, setAmountInput] = useState('');
   const [method, setMethod] = useState(userProfile?.withdrawalMethod || 'Orange Money Burkina');
@@ -365,15 +369,17 @@ export function WithdrawModal({
         'TMoney / Flooz',
       ];
 
-  const canWithdraw = hasInvested || (userProfile?.totalInvested || 0) > 0;
+  const effectiveBlockReason =
+    withdrawalBlockReason ||
+    (!hasInvested && (userProfile?.totalInvested || 0) <= 0
+      ? "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
+      : null);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!canWithdraw) {
-      setErrorMsg(
-        "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
-      );
+    if (effectiveBlockReason) {
+      setErrorMsg(effectiveBlockReason);
       return;
     }
     if (numericAmount < minWithdrawal) {
@@ -438,27 +444,38 @@ export function WithdrawModal({
             </div>
           </div>
 
-          {!canWithdraw && (
+          {effectiveBlockReason && (
             <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs space-y-2">
               <div className="flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
-                <p className="font-semibold leading-relaxed">
-                  Achat de produit requis : vous devez investir dans au moins un produit VIP avant
-                  de pouvoir lancer un retrait.
-                </p>
+                <p className="font-semibold leading-relaxed">{effectiveBlockReason}</p>
               </div>
-              {onGoToProducts && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onGoToProducts();
-                  }}
-                  className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#0F172A] text-[#F5C533] text-xs font-bold cursor-pointer"
-                >
-                  Acheter un produit
-                </button>
-              )}
+              <div className="flex flex-wrap gap-2">
+                {onGoToProducts && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoToProducts();
+                    }}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-[#0F172A] text-[#F5C533] text-xs font-bold cursor-pointer"
+                  >
+                    Acheter un produit
+                  </button>
+                )}
+                {onGoToTeam && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onGoToTeam();
+                    }}
+                    className="min-h-[36px] px-3.5 py-1.5 rounded-lg bg-white border border-amber-400 text-amber-950 text-xs font-bold cursor-pointer"
+                  >
+                    Inviter un filleul
+                  </button>
+                )}
+              </div>
             </div>
           )}
 

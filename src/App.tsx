@@ -1614,12 +1614,49 @@ export default function App() {
     }
   };
 
+  const getWithdrawalBlockReason = (
+    profile: UserProfile | null,
+    invList: InvestmentItem[],
+    txList: TransactionItem[],
+    refList: ReferralItem[]
+  ): string | null => {
+    if (!profile) return 'Veuillez vous connecter pour confirmer votre retrait.';
+    const hasPurchasedProduct =
+      invList.some((inv) => !inv.id.startsWith('vipgift_')) ||
+      txList.some((tx) => tx.type === 'investment');
+    if (hasPurchasedProduct) return null;
+
+    const hasGiftedProduct =
+      invList.some((inv) => inv.id.startsWith('vipgift_')) ||
+      txList.some((tx) => tx.type === 'gift');
+    const hasReferrals = refList.length > 0 || (profile.referralCount || 0) > 0;
+
+    if (hasGiftedProduct) {
+      if (!hasReferrals) {
+        return "Retrait bloqué : votre produit a été offert par l'administration. Vous devez avoir au moins un filleul (ou acheter un produit) pour pouvoir lancer un retrait.";
+      }
+      return null;
+    }
+
+    if ((profile.totalInvested || 0) <= 0) {
+      return "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait.";
+    }
+    if (!hasReferrals) {
+      return "Retrait bloqué : vous devez avoir au moins un filleul ou acheter un produit pour pouvoir lancer un retrait.";
+    }
+    return null;
+  };
+
+  const withdrawalBlockReason = useMemo(
+    () => getWithdrawalBlockReason(userProfile, investments, transactions, referrals),
+    [userProfile, investments, transactions, referrals]
+  );
+
   const handleWithdraw = async (amount: number, method: string, account: string) => {
     if (!userProfile) throw new Error('Veuillez vous connecter pour confirmer votre retrait.');
-    if ((userProfile.totalInvested || 0) <= 0 && investments.length === 0) {
-      throw new Error(
-        "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
-      );
+    const blockMsg = getWithdrawalBlockReason(userProfile, investments, transactions, referrals);
+    if (blockMsg) {
+      throw new Error(blockMsg);
     }
     if (amount > userProfile.balance) throw new Error('Solde disponible insuffisant.');
     if (isSupabaseConfigured && supabase) {
@@ -1641,15 +1678,16 @@ export default function App() {
     if (!firebaseUser && phoneSessionKey) {
       const accounts = loadAccounts();
       const currentRec = accounts[phoneSessionKey];
-      const localHasInvested = Boolean(
-        currentRec &&
-          ((currentRec.profile.totalInvested || 0) > 0 ||
-            (currentRec.investments || []).length > 0)
-      );
-      if (!localHasInvested) {
-        throw new Error(
-          "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait."
-        );
+      const localBlockMsg = currentRec
+        ? getWithdrawalBlockReason(
+            currentRec.profile,
+            currentRec.investments || [],
+            currentRec.transactions || [],
+            currentRec.referrals || []
+          )
+        : "Retrait impossible : vous devez d'abord acheter au moins un produit pour pouvoir lancer un retrait.";
+      if (localBlockMsg) {
+        throw new Error(localBlockMsg);
       }
       const nowIso = new Date().toISOString();
       const tx: TransactionItem = {
@@ -5162,6 +5200,7 @@ export default function App() {
         onClose={() => setWithdrawModalOpen(false)}
         userProfile={userProfile}
         hasInvested={(userProfile?.totalInvested || 0) > 0 || investments.length > 0}
+        withdrawalBlockReason={withdrawalBlockReason}
         settings={settings}
         onSubmitWithdraw={handleWithdraw}
         onConfigureWithdrawalAccount={() => {
@@ -5170,6 +5209,9 @@ export default function App() {
         }}
         onGoToProducts={() => {
           setActiveTab('projects');
+        }}
+        onGoToTeam={() => {
+          setActiveTab('team');
         }}
       />
 

@@ -539,17 +539,54 @@ DECLARE
   v_min_wd bigint;
   v_tx_id text;
   v_ref text;
+  v_has_purchased boolean := false;
+  v_has_gifted boolean := false;
+  v_has_referrals boolean := false;
 BEGIN
   SELECT * INTO v_me FROM public.profiles WHERE auth_uid = auth.uid() FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Profil introuvable.';
   END IF;
 
-  IF COALESCE(v_me.total_invested, 0) <= 0
-     AND NOT EXISTS (
-       SELECT 1 FROM public.investments WHERE user_id = v_me.uid
-     ) THEN
-    RAISE EXCEPTION 'Retrait bloqué : vous devez d''abord acheter au moins un produit pour pouvoir lancer un retrait.';
+  SELECT (
+    EXISTS (
+      SELECT 1 FROM public.investments
+      WHERE user_id = v_me.uid AND id NOT LIKE 'vipgift_%'
+    )
+    OR EXISTS (
+      SELECT 1 FROM public.transactions
+      WHERE user_id = v_me.uid AND type = 'investment'
+    )
+  ) INTO v_has_purchased;
+
+  IF NOT v_has_purchased THEN
+    SELECT (
+      EXISTS (
+        SELECT 1 FROM public.investments
+        WHERE user_id = v_me.uid AND id LIKE 'vipgift_%'
+      )
+      OR EXISTS (
+        SELECT 1 FROM public.transactions
+        WHERE user_id = v_me.uid AND type = 'gift'
+      )
+    ) INTO v_has_gifted;
+
+    SELECT (
+      COALESCE(v_me.referral_count, 0) > 0
+      OR EXISTS (
+        SELECT 1 FROM public.referrals WHERE referrer_uid = v_me.uid
+      )
+    ) INTO v_has_referrals;
+
+    IF v_has_gifted THEN
+      IF NOT v_has_referrals THEN
+        RAISE EXCEPTION 'Retrait bloqué : votre produit a été offert par l''administration. Vous devez avoir au moins un filleul (ou acheter un produit) pour pouvoir retirer.';
+      END IF;
+    ELSIF COALESCE(v_me.total_invested, 0) <= 0 THEN
+      RAISE EXCEPTION 'Retrait bloqué : vous devez d''abord acheter au moins un produit pour pouvoir lancer un retrait.';
+    ELSIF NOT v_has_referrals THEN
+      RAISE EXCEPTION 'Retrait bloqué : vous devez avoir au moins un filleul ou acheter un produit pour pouvoir retirer.';
+    END IF;
   END IF;
 
   SELECT COALESCE(min_withdrawal, 1000) INTO v_min_wd FROM public.settings WHERE id = 'global';
