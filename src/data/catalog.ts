@@ -384,12 +384,14 @@ export function computeInvestmentMetrics(inv: InvestmentItem, nowMs = Date.now()
     Math.floor(Math.max(0, nowMs - purchasedAtMs) / ONE_DAY_MS)
   );
   const daysCredited = Math.min(durationDays, Math.max(0, inv.daysCredited || 0));
+  const isSuspended = inv.status === 'suspended';
   const isExpired =
     inv.status === 'expired' ||
     inv.status === 'completed' ||
     inv.status === 'cancelled' ||
-    elapsedDays >= durationDays;
-  const daysRemaining = isExpired ? 0 : Math.max(0, durationDays - elapsedDays);
+    (inv.status === 'active' && elapsedDays >= durationDays);
+  const daysRemaining =
+    isExpired || isSuspended ? 0 : Math.max(0, durationDays - elapsedDays);
   const pendingDaysToCredit =
     inv.status === 'active' ? Math.max(0, elapsedDays - daysCredited) : 0;
 
@@ -404,8 +406,9 @@ export function computeInvestmentMetrics(inv: InvestmentItem, nowMs = Date.now()
     totalEarnedSoFar:
       typeof inv.totalEarnedSoFar === 'number' ? inv.totalEarnedSoFar : daysCredited * dailyIncome,
     totalExpected90Days: dailyIncome * durationDays,
+    isSuspended,
     isExpired,
-    displayStatus: isExpired ? 'Expiré' : 'Actif',
+    displayStatus: isSuspended ? 'Suspendu' : isExpired ? 'Expiré' : 'Actif',
   };
 }
 

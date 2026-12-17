@@ -804,6 +804,25 @@ export async function sbAdminGiftProduct(
   if (error) throw new Error(error.message);
 }
 
+export async function sbAdminSetInvestmentStatus(
+  investmentId: string,
+  nextStatus: 'active' | 'suspended'
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase non configuré.');
+  const { error } = await supabase.rpc('admin_set_investment_status', {
+    p_investment_id: investmentId,
+    p_status: nextStatus,
+  });
+  if (error) {
+    if (error.code === 'PGRST202' || String(error.message).includes('admin_set_investment_status')) {
+      throw new Error(
+        'Fonction SQL suspension non encore installée. Exécutez la migration 20261216000000_admin_suspend_investment.sql dans Supabase.'
+      );
+    }
+    throw new Error(error.message);
+  }
+}
+
 export async function sbAdminSaveSettings(settings: PlatformSettings): Promise<PlatformSettings> {
   if (!supabase) throw new Error('Supabase non configuré.');
   const cleaned: PlatformSettings = {

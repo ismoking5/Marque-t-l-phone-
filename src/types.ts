@@ -63,7 +63,7 @@ export interface InvestmentItem {
   daysCredited: number;
   totalEarnedSoFar: number;
   purchasedAtMs: number;
-  status: 'active' | 'completed' | 'expired' | 'cancelled';
+  status: 'active' | 'suspended' | 'completed' | 'expired' | 'cancelled';
   createdAt?: unknown;
   updatedAt?: unknown;
 }

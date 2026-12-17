@@ -89,6 +89,7 @@ import {
   sbAdminProcessTransaction,
   sbAdminSaveProject,
   sbAdminSaveSettings,
+  sbAdminSetInvestmentStatus,
   sbAdminSyncOfficialCatalog,
   sbAdminUpsertGiftCode,
   sbChangePassword,
@@ -2867,6 +2868,59 @@ export default function App() {
     }
   };
 
+  const handleAdminSetInvestmentStatus = async (
+    investment: InvestmentItem,
+    nextStatus: 'active' | 'suspended'
+  ) => {
+    if (isSupabaseConfigured && supabase) {
+      await sbAdminSetInvestmentStatus(investment.id, nextStatus);
+      await refreshSupabaseState(userProfile, sbUser?.email, true);
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedAny = false;
+    const accounts = loadAccounts();
+    for (const acc of Object.values(accounts)) {
+      if (acc.profile.uid === investment.userId) {
+        const idx = (acc.investments || []).findIndex((i) => i.id === investment.id);
+        if (idx >= 0) {
+          const nextInvs = acc.investments.map((i) =>
+            i.id === investment.id ? { ...i, status: nextStatus, updatedAt: nowIso } : i
+          );
+          const updatedRec: PhoneAccountRecord = {
+            ...acc,
+            investments: nextInvs,
+          };
+          accounts[acc.key] = updatedRec;
+          saveAccounts(accounts);
+          setLocalSyncTick((t) => t + 1);
+          if (phoneSessionKey === acc.key) {
+            setInvestments(nextInvs);
+          }
+          updatedAny = true;
+          break;
+        }
+      }
+    }
+
+    if (firebaseUser) {
+      try {
+        await updateDoc(doc(db, 'investments', investment.id), {
+          status: nextStatus,
+          updatedAt: serverTimestamp(),
+        });
+        updatedAny = true;
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `investments/${investment.id}`);
+      }
+    }
+
+    if (!updatedAny) {
+      throw new Error('Contrat introuvable pour modifier son statut.');
+    }
+  };
+
   const handleAdminSaveSettings = async (nextSettings: PlatformSettings) => {
     const cleaned: PlatformSettings = {
       id: 'global',
@@ -2936,25 +2990,24 @@ export default function App() {
     const now = Date.now();
     return investments
       .map((inv) => ({ inv, metrics: computeInvestmentMetrics(inv, now) }))
-      .sort((a, b) =>
-        a.metrics.isExpired === b.metrics.isExpired
-          ? b.inv.amount - a.inv.amount
-          : a.metrics.isExpired
-          ? 1
-          : -1
-      );
+      .sort((a, b) => {
+        const rankA = a.metrics.isSuspended ? 2 : a.metrics.isExpired ? 1 : 0;
+        const rankB = b.metrics.isSuspended ? 2 : b.metrics.isExpired ? 1 : 0;
+        if (rankA !== rankB) return rankA - rankB;
+        return b.inv.amount - a.inv.amount;
+      });
   }, [investments]);
 
   const totalDailyIncome = useMemo(
     () =>
       enrichedInvestments
-        .filter((i) => !i.metrics.isExpired)
+        .filter((i) => !i.metrics.isExpired && !i.metrics.isSuspended)
         .reduce((acc, i) => acc + i.metrics.dailyIncome, 0),
     [enrichedInvestments]
   );
 
   const activeInvestmentsCount = useMemo(
-    () => enrichedInvestments.filter((i) => !i.metrics.isExpired).length,
+    () => enrichedInvestments.filter((i) => !i.metrics.isExpired && !i.metrics.isSuspended).length,
     [enrichedInvestments]
   );
 
@@ -2969,7 +3022,9 @@ export default function App() {
         expiredCount: 0,
         maxDaysRemaining: 0,
       };
-      if (metrics.isExpired) {
+      if (metrics.isSuspended) {
+        // Suspended contracts are neither active nor expired
+      } else if (metrics.isExpired) {
         prev.expiredCount += 1;
       } else {
         prev.activeCount += 1;
@@ -3889,7 +3944,11 @@ export default function App() {
                           </h3>
                           <span
                             className={`text-xs font-medium shrink-0 ${
-                              metrics.isExpired ? 'text-[#6B7280]' : 'text-[#0F766E]'
+                              metrics.isSuspended
+                                ? 'text-[#DC2626]'
+                                : metrics.isExpired
+                                ? 'text-[#6B7280]'
+                                : 'text-[#0F766E]'
                             }`}
                           >
                             {metrics.displayStatus}
@@ -5121,6 +5180,7 @@ export default function App() {
               onProcessTransaction={handleAdminProcessTransaction}
               onAdjustUserBalance={handleAdminAdjustBalance}
               onGiftProduct={handleAdminGiftProduct}
+              onToggleInvestmentStatus={handleAdminSetInvestmentStatus}
               onSaveGiftCode={handleAdminSaveGiftCode}
               onSaveSettings={handleAdminSaveSettings}
               isCloudConnected={isSupabaseConfigured || !!firebaseUser}

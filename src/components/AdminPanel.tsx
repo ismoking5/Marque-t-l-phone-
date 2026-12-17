@@ -12,7 +12,9 @@ import {
   Layers,
   Mail,
   Minus,
+  PauseCircle,
   Phone,
+  PlayCircle,
   Plus,
   RefreshCw,
   Save,
@@ -81,6 +83,7 @@ export function AdminPanel({
   onProcessTransaction,
   onAdjustUserBalance,
   onGiftProduct,
+  onToggleInvestmentStatus,
   onSaveGiftCode,
   onSaveSettings,
   isCloudConnected = false,
@@ -104,6 +107,10 @@ export function AdminPanel({
     quantity: number,
     reason: string
   ) => Promise<void>;
+  onToggleInvestmentStatus?: (
+    investment: InvestmentItem,
+    nextStatus: 'active' | 'suspended'
+  ) => Promise<void>;
   onSaveGiftCode?: (item: GiftCodeItem) => Promise<void>;
   onSaveSettings: (settings: PlatformSettings) => Promise<void>;
   isCloudConnected?: boolean;
@@ -114,6 +121,8 @@ export function AdminPanel({
     'projects' | 'transactions' | 'investments' | 'referrals' | 'users' | 'gift_codes' | 'settings'
   >('projects');
   const [txFilter, setTxFilter] = useState<'all' | 'pending' | 'deposit' | 'withdrawal'>('all');
+  const [invFilter, setInvFilter] = useState<'all' | 'active' | 'suspended' | 'expired'>('all');
+  const [togglingInvId, setTogglingInvId] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState('');
   const [editingProject, setEditingProject] = useState<ProjectItem | null>(null);
   const [isNewProject, setIsNewProject] = useState(false);
@@ -397,6 +406,30 @@ export function AdminPanel({
       notify(err instanceof Error ? err.message : "Impossible d'offrir le produit.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleToggleInvestment = async (
+    inv: InvestmentItem,
+    nextStatus: 'active' | 'suspended'
+  ) => {
+    if (!onToggleInvestmentStatus) return;
+    setTogglingInvId(inv.id);
+    try {
+      await onToggleInvestmentStatus(inv, nextStatus);
+      notify(
+        nextStatus === 'suspended'
+          ? `Investissement ${inv.projectTitle} (${inv.userName}) suspendu.`
+          : `Investissement ${inv.projectTitle} (${inv.userName}) réactivé.`
+      );
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : "Impossible de modifier le statut de cet investissement."
+      );
+    } finally {
+      setTogglingInvId(null);
     }
   };
 
@@ -932,70 +965,149 @@ export function AdminPanel({
             <h3 className="text-base font-extrabold text-[#0F172A]">
               Contrats VIP souscrits ({investments.length})
             </h3>
-            <button
-              type="button"
-              onClick={() => openGiftModal()}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-[#F5C533] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
-            >
-              <Gift className="w-4 h-4" />
-              Offrir un produit à un membre
-            </button>
-          </div>
-          {investments.length === 0 ? (
-            <div className="p-8 rounded-2xl bg-white border border-[#E2E5EC] text-center text-xs text-[#475569]">
-              Aucun contrat VIP enregistré.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {investments.map((inv) => {
-                const metrics = computeInvestmentMetrics(inv);
-                const isGifted = inv.id.startsWith('vipgift_');
-                return (
-                  <div
-                    key={inv.id}
-                    className="p-4 rounded-2xl bg-white border border-[#E2E5EC] flex flex-wrap items-center justify-between gap-3"
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { id: 'all' as const, label: 'Tous' },
+                  { id: 'active' as const, label: 'Actifs' },
+                  { id: 'suspended' as const, label: 'Suspendus' },
+                  { id: 'expired' as const, label: 'Expirés' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setInvFilter(f.id)}
+                    className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
+                      invFilter === f.id
+                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                        : 'bg-white text-[#475569] border-[#E2E5EC] hover:bg-[#F8FAFC]'
+                    }`}
                   >
-                    <div>
-                      <div className="flex items-center gap-2 text-xs flex-wrap">
-                        <span className="font-extrabold text-[#0F172A]">{inv.userName}</span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-extrabold text-[#0F766E]">{inv.projectTitle}</span>
-                        <span className="text-[#475569]">({inv.projectCategory})</span>
-                        {isGifted && (
-                          <span className="px-2 py-0.5 rounded-md bg-[#0F172A] text-[#F5C533] text-[10px] font-extrabold">
-                            Offert par Admin
-                          </span>
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => openGiftModal()}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-[#F5C533] text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Gift className="w-4 h-4" />
+                Offrir un produit à un membre
+              </button>
+            </div>
+          </div>
+          {(() => {
+            const filteredInvs = investments.filter((inv) => {
+              const m = computeInvestmentMetrics(inv);
+              if (invFilter === 'active') return !m.isSuspended && !m.isExpired;
+              if (invFilter === 'suspended') return m.isSuspended;
+              if (invFilter === 'expired') return m.isExpired;
+              return true;
+            });
+            if (filteredInvs.length === 0) {
+              return (
+                <div className="p-8 rounded-2xl bg-white border border-[#E2E5EC] text-center text-xs text-[#475569]">
+                  Aucun contrat VIP correspondant à ce filtre.
+                </div>
+              );
+            }
+            return (
+              <div className="space-y-2.5">
+                {filteredInvs.map((inv) => {
+                  const metrics = computeInvestmentMetrics(inv);
+                  const isGifted = inv.id.startsWith('vipgift_');
+                  const isToggling = togglingInvId === inv.id;
+                  const canSuspendOrResume = Boolean(onToggleInvestmentStatus) && !metrics.isExpired;
+                  return (
+                    <div
+                      key={inv.id}
+                      className={`p-4 rounded-2xl bg-white border flex flex-wrap items-center justify-between gap-3 ${
+                        metrics.isSuspended ? 'border-red-200 bg-red-50/20' : 'border-[#E2E5EC]'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center gap-2 text-xs flex-wrap">
+                          <span className="font-extrabold text-[#0F172A]">{inv.userName}</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-extrabold text-[#0F766E]">{inv.projectTitle}</span>
+                          <span className="text-[#475569]">({inv.projectCategory})</span>
+                          {isGifted && (
+                            <span className="px-2 py-0.5 rounded-md bg-[#0F172A] text-[#F5C533] text-[10px] font-extrabold">
+                              Offert par Admin
+                            </span>
+                          )}
+                          {metrics.isSuspended && (
+                            <span className="px-2 py-0.5 rounded-md bg-red-100 text-red-700 text-[10px] font-extrabold">
+                              Suspendu
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#334155] mt-0.5 font-mono-num">
+                          Capital : <strong>{formatCFA(inv.amount)}</strong> · Revenu :{' '}
+                          <strong className="text-[#0F766E]">{formatCFA(metrics.dailyIncome)}/j</strong>{' '}
+                          · Cycle : {metrics.elapsedDays}/{metrics.durationDays}j ({metrics.daysRemaining}
+                          j restants)
+                        </p>
+                        {Boolean(inv.createdAt) && (
+                          <p className="text-[11px] text-[#475569] mt-0.5">
+                            Attribué le {formatDateFr(inv.createdAt)}
+                          </p>
                         )}
                       </div>
-                      <p className="text-xs text-[#334155] mt-0.5 font-mono-num">
-                        Capital : <strong>{formatCFA(inv.amount)}</strong> · Revenu :{' '}
-                        <strong className="text-[#0F766E]">{formatCFA(metrics.dailyIncome)}/j</strong>{' '}
-                        · Cycle : {metrics.elapsedDays}/{metrics.durationDays}j ({metrics.daysRemaining}
-                        j restants)
-                      </p>
-                      {Boolean(inv.createdAt) && (
-                        <p className="text-[11px] text-[#475569] mt-0.5">
-                          Attribué le {formatDateFr(inv.createdAt)}
-                        </p>
-                      )}
+                      <div className="flex flex-wrap items-center gap-3 ml-auto">
+                        <div className="text-right">
+                          <span className="block text-sm font-mono-num font-extrabold text-[#0F766E]">
+                            +{formatCFA(metrics.totalEarnedSoFar)} cumulés
+                          </span>
+                          <span
+                            className={`text-[11px] font-bold ${
+                              metrics.isSuspended
+                                ? 'text-red-700'
+                                : metrics.isExpired
+                                ? 'text-[#9A6B00]'
+                                : 'text-[#0F766E]'
+                            }`}
+                          >
+                            Statut : {metrics.displayStatus}
+                          </span>
+                        </div>
+                        {canSuspendOrResume && (
+                          <button
+                            type="button"
+                            disabled={isToggling}
+                            onClick={() =>
+                              void handleToggleInvestment(
+                                inv,
+                                metrics.isSuspended ? 'active' : 'suspended'
+                              )
+                            }
+                            className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-extrabold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                              metrics.isSuspended
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
+                            }`}
+                          >
+                            {metrics.isSuspended ? (
+                              <>
+                                <PlayCircle className="w-4 h-4" />
+                                {isToggling ? 'Activation...' : 'Réactiver'}
+                              </>
+                            ) : (
+                              <>
+                                <PauseCircle className="w-4 h-4" />
+                                {isToggling ? 'Suspension...' : 'Suspendre'}
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <span className="block text-sm font-mono-num font-extrabold text-[#0F766E]">
-                        +{formatCFA(metrics.totalEarnedSoFar)} cumulés
-                      </span>
-                      <span
-                        className={`text-[11px] font-bold ${
-                          metrics.isExpired ? 'text-[#9A6B00]' : 'text-[#0F766E]'
-                        }`}
-                      >
-                        Statut : {metrics.displayStatus}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
+                  );
+                })}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1765,10 +1877,17 @@ export function AdminPanel({
                   <div className="space-y-2 max-h-60 overflow-y-auto">
                     {detailUserData.userInvestments.map(({ inv, metrics }) => {
                       const isGifted = inv.id.startsWith('vipgift_');
+                      const isToggling = togglingInvId === inv.id;
+                      const canSuspendOrResume =
+                        Boolean(onToggleInvestmentStatus) && !metrics.isExpired;
                       return (
                         <div
                           key={inv.id}
-                          className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E5EC] flex flex-wrap items-center justify-between gap-2"
+                          className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+                            metrics.isSuspended
+                              ? 'bg-red-50/40 border-red-200'
+                              : 'bg-[#F8FAFC] border-[#E2E5EC]'
+                          }`}
                         >
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
@@ -1782,7 +1901,9 @@ export function AdminPanel({
                               )}
                               <span
                                 className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                                  metrics.isExpired
+                                  metrics.isSuspended
+                                    ? 'bg-red-100 text-red-700'
+                                    : metrics.isExpired
                                     ? 'bg-amber-100 text-[#9A6B00]'
                                     : 'bg-emerald-100 text-[#0F766E]'
                                 }`}
@@ -1796,14 +1917,45 @@ export function AdminPanel({
                               {metrics.durationDays}j
                             </p>
                           </div>
-                          <div className="text-right">
-                            <span className="block text-xs font-mono-num font-extrabold text-[#0F766E]">
-                              +{formatCFA(metrics.totalEarnedSoFar)}
-                            </span>
-                            {Boolean(inv.createdAt) && (
-                              <span className="text-[10px] text-[#64748B]">
-                                {formatDateFr(inv.createdAt)}
+                          <div className="flex items-center gap-2.5 ml-auto">
+                            <div className="text-right">
+                              <span className="block text-xs font-mono-num font-extrabold text-[#0F766E]">
+                                +{formatCFA(metrics.totalEarnedSoFar)}
                               </span>
+                              {Boolean(inv.createdAt) && (
+                                <span className="text-[10px] text-[#64748B]">
+                                  {formatDateFr(inv.createdAt)}
+                                </span>
+                              )}
+                            </div>
+                            {canSuspendOrResume && (
+                              <button
+                                type="button"
+                                disabled={isToggling}
+                                onClick={() =>
+                                  void handleToggleInvestment(
+                                    inv,
+                                    metrics.isSuspended ? 'active' : 'suspended'
+                                  )
+                                }
+                                className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-extrabold flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                  metrics.isSuspended
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                    : 'bg-red-50 hover:bg-red-100 text-red-700 border border-red-200'
+                                }`}
+                              >
+                                {metrics.isSuspended ? (
+                                  <>
+                                    <PlayCircle className="w-3.5 h-3.5" />
+                                    {isToggling ? '...' : 'Réactiver'}
+                                  </>
+                                ) : (
+                                  <>
+                                    <PauseCircle className="w-3.5 h-3.5" />
+                                    {isToggling ? '...' : 'Suspendre'}
+                                  </>
+                                )}
+                              </button>
                             )}
                           </div>
                         </div>

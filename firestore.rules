@@ -129,7 +129,7 @@ service cloud.firestore {
       && data.daysCredited is number && data.daysCredited >= 0
       && data.totalEarnedSoFar is number && data.totalEarnedSoFar >= 0
       && data.purchasedAtMs is number && data.purchasedAtMs > 0
-      && data.status in ['active', 'completed', 'expired', 'cancelled']
+      && data.status in ['active', 'suspended', 'completed', 'expired', 'cancelled']
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }

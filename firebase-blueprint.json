@@ -274,7 +274,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["active", "completed", "expired", "cancelled"]
+          "enum": ["active", "suspended", "completed", "expired", "cancelled"]
         },
         "createdAt": {
           "type": "string",
