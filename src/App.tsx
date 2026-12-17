@@ -53,6 +53,7 @@ import {
   DEFAULT_ADMIN_PHONE,
   DEFAULT_GIFT_CODES,
   DEFAULT_SETTINGS,
+  DEPOSIT_PAYMENT_URL,
   GIFT_CODE_MAX_CFA,
   GIFT_CODE_MIN_CFA,
   OFFICIAL_VIP_CATALOG,
@@ -1532,14 +1533,11 @@ export default function App() {
         phoneOrAccount,
         txId: createdTxId || `dep_${Date.now()}`,
       });
-      if (gateway.checkoutUrl) {
-        return { checkoutUrl: gateway.checkoutUrl };
-      }
+      const paymentUrl = gateway.checkoutUrl || DEPOSIT_PAYMENT_URL;
       showToast(
-        gateway.message ||
-          `Demande de dépôt de ${formatCFA(amount)} enregistrée (en attente de validation).`
+        `Demande de dépôt de ${formatCFA(amount)} enregistrée. Finalisez le paiement via SebPay.`
       );
-      return;
+      return { checkoutUrl: paymentUrl };
     }
     const txId = sanitizeId(`tx_dep_${Date.now()}_${userProfile.uid.slice(0, 6)}`);
     const status: TransactionStatus = instantCredit ? 'completed' : 'pending';
@@ -1574,15 +1572,13 @@ export default function App() {
         phoneOrAccount,
         txId,
       });
-      if (gateway.checkoutUrl) {
-        return { checkoutUrl: gateway.checkoutUrl };
-      }
+      const paymentUrl = gateway.checkoutUrl || DEPOSIT_PAYMENT_URL;
       showToast(
         instantCredit
           ? `Solde crédité de ${formatCFA(amount)}.`
           : `Demande de dépôt de ${formatCFA(amount)} enregistrée.`
       );
-      return;
+      return { checkoutUrl: paymentUrl };
     }
 
     if (!firebaseUser) throw new Error('Veuillez vous connecter pour confirmer votre recharge.');
@@ -1611,6 +1607,7 @@ export default function App() {
           ? `Solde crédité de ${formatCFA(amount)}.`
           : `Demande de dépôt de ${formatCFA(amount)} enregistrée.`
       );
+      return { checkoutUrl: DEPOSIT_PAYMENT_URL };
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, `transactions/${txId}`);
     }

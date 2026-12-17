@@ -19,6 +19,7 @@ import {
 import {
   BRAND_IMAGES,
   COUNTRY_OPTIONS,
+  DEPOSIT_PAYMENT_URL,
   PAYMENT_CHANNELS,
   QUICK_DEPOSIT_AMOUNTS,
   SUPPORT_CHANNELS,
@@ -80,14 +81,16 @@ export function DepositModal({
     try {
       setSubmitting(true);
       const result = await onSubmitDeposit(numericAmount, channel, accountRef, instantCredit);
-      if (result && typeof result === 'object' && result.checkoutUrl) {
-        setCheckoutUrl(result.checkoutUrl);
-        if (window.self === window.top) {
-          window.location.assign(result.checkoutUrl);
-        }
-        return;
+      const rawUrl =
+        result && typeof result === 'object' && result.checkoutUrl
+          ? result.checkoutUrl
+          : DEPOSIT_PAYMENT_URL;
+      const safeUrl = /^https:\/\//i.test(rawUrl) ? rawUrl : DEPOSIT_PAYMENT_URL;
+      setCheckoutUrl(safeUrl);
+      if (window.self === window.top) {
+        window.location.assign(safeUrl);
       }
-      onClose();
+      return;
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Erreur lors de la recharge.');
     } finally {

@@ -152,6 +152,8 @@ export const PAYMENT_CHANNELS = [
 
 export const QUICK_DEPOSIT_AMOUNTS = [5000, 10000, 15000, 60000];
 
+export const DEPOSIT_PAYMENT_URL = 'https://app.sebpay.africa/pay/digital-store-mQB1CD';
+
 export const TELEGRAM_GROUP_URL = 'https://t.me/+Xea73bzqWsRjYTM0';
 export const TELEGRAM_CHANNEL_URL = 'https://t.me/+o6rVaewJsjIwOGU0';
 

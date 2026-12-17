@@ -3,14 +3,7 @@ import process from 'node:process';
 
 const ALLOWED_DIAL_PREFIXES = ['225', '229', '237', '226', '221', '228'];
 const ADMIN_EMAIL = 'ismailasawadogo10@gmail.com';
-const ALLOWED_PAYMENT_HOSTS = new Set([
-  'pay.moneyfusion.net',
-  'www.pay.moneyfusion.net',
-  'api.moneyfusion.net',
-  'api.moneyfusion.com',
-  'moneyfusion.net',
-  'www.moneyfusion.net',
-]);
+export const DEFAULT_DEPOSIT_PAYMENT_URL = 'https://app.sebpay.africa/pay/digital-store-mQB1CD';
 
 export interface GatewayResult {
   status: number;
@@ -46,28 +39,19 @@ function isPrivateOrInvalidHostname(hostname: string): boolean {
   return false;
 }
 
-function validatePaymentApiUrl(rawUrl: string): URL {
-  let parsed: URL;
+function validateSebpayCheckoutUrl(rawUrl: string): string {
   try {
-    parsed = new URL(rawUrl.trim());
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'https:') return DEFAULT_DEPOSIT_PAYMENT_URL;
+    const host = parsed.hostname.toLowerCase();
+    if (isPrivateOrInvalidHostname(host)) return DEFAULT_DEPOSIT_PAYMENT_URL;
+    if (host === 'app.sebpay.africa' || host === 'sebpay.africa' || host.endsWith('.sebpay.africa')) {
+      return parsed.toString();
+    }
   } catch {
-    throw new Error('Configuration de passerelle de paiement invalide.');
+    // fall through to default SebPay link
   }
-  if (parsed.protocol !== 'https:') {
-    throw new Error('La passerelle de paiement exige HTTPS.');
-  }
-  const host = parsed.hostname.toLowerCase();
-  if (isPrivateOrInvalidHostname(host)) {
-    throw new Error('Hôte de passerelle non autorisé.');
-  }
-  const allowedDomain =
-    ALLOWED_PAYMENT_HOSTS.has(host) ||
-    host.endsWith('.moneyfusion.net') ||
-    host.endsWith('.moneyfusion.com');
-  if (!allowedDomain) {
-    throw new Error('Domaine de passerelle non autorisé.');
-  }
-  return parsed;
+  return DEFAULT_DEPOSIT_PAYMENT_URL;
 }
 
 function isEligibleAuthEmail(email?: string): boolean {
@@ -131,20 +115,6 @@ async function verifyCallerAuth(
   }
 }
 
-function sanitizeSafeReturnUrl(rawReturnUrl: unknown, fallbackOrigin: string): string {
-  if (typeof rawReturnUrl === 'string' && rawReturnUrl.trim()) {
-    try {
-      const parsed = new URL(rawReturnUrl.trim());
-      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
-        return parsed.toString();
-      }
-    } catch {
-      // fall through
-    }
-  }
-  return fallbackOrigin || 'https://aureliamobile.africa/';
-}
-
 export async function handleInitiateDeposit(params: {
   authHeader?: string;
   body: Record<string, unknown>;
@@ -153,33 +123,6 @@ export async function handleInitiateDeposit(params: {
   const auth = await verifyCallerAuth(params.authHeader);
   if (!auth.ok) {
     return { status: auth.status, body: { ok: false, message: auth.message } };
-  }
-
-  const rawPaymentUrl = (process.env.MONEYFUSION_API_URL || '').trim();
-  if (!rawPaymentUrl) {
-    return {
-      status: 503,
-      body: {
-        ok: false,
-        configured: false,
-        message:
-          'Votre demande de dépôt a été enregistrée. Activez le lien API de paiement côté serveur pour lancer la redirection automatique.',
-      },
-    };
-  }
-
-  let endpointUrl: URL;
-  try {
-    endpointUrl = validatePaymentApiUrl(rawPaymentUrl);
-  } catch (err) {
-    return {
-      status: 500,
-      body: {
-        ok: false,
-        configured: false,
-        message: err instanceof Error ? err.message : 'Passerelle de paiement indisponible.',
-      },
-    };
   }
 
   const rawAmount = Number(params.body?.amount);
@@ -200,102 +143,25 @@ export async function handleInitiateDeposit(params: {
     };
   }
 
-  const method =
-    typeof params.body?.method === 'string' && params.body.method.trim()
-      ? params.body.method.trim().slice(0, 80)
-      : 'Mobile Money';
+  const configuredSebpay = (process.env.SEBPAY_PAYMENT_URL || '').trim();
+  const checkoutUrl = configuredSebpay
+    ? validateSebpayCheckoutUrl(configuredSebpay)
+    : DEFAULT_DEPOSIT_PAYMENT_URL;
 
   const txId =
     typeof params.body?.txId === 'string' && /^[a-zA-Z0-9_-]{3,80}$/.test(params.body.txId.trim())
       ? params.body.txId.trim()
       : `dep_${Date.now()}`;
 
-  const returnUrl = sanitizeSafeReturnUrl(params.body?.returnUrl, params.fallbackOrigin);
-
-  const payload = {
-    totalPrice: amount,
-    article: [
-      {
-        [`Recharge AURELIA MOBILE (${amount} FCFA)`]: amount,
-      },
-    ],
-    personal_Info: [
-      {
-        userId: auth.userId,
-        txId,
-        method,
-        phone: rawPhone.slice(0, 40),
-      },
-    ],
-    numeroSend: phoneDigits,
-    nomclient: rawPhone.slice(0, 60) || 'Client AURELIA MOBILE',
-    return_url: returnUrl,
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      configured: true,
+      checkoutUrl,
+      token: txId,
+    },
   };
-
-  try {
-    const gatewayRes = await fetch(endpointUrl.toString(), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000),
-    });
-
-    const data = (await gatewayRes.json().catch(() => ({}))) as {
-      statut?: boolean;
-      status?: string | boolean;
-      token?: string;
-      tokenPay?: string;
-      url?: string;
-      message?: string;
-    };
-
-    const checkoutRaw = typeof data.url === 'string' ? data.url.trim() : '';
-    let safeCheckoutUrl = '';
-    if (checkoutRaw) {
-      try {
-        const parsedCheckout = new URL(checkoutRaw);
-        if (parsedCheckout.protocol === 'https:') {
-          safeCheckoutUrl = parsedCheckout.toString();
-        }
-      } catch {
-        safeCheckoutUrl = '';
-      }
-    }
-
-    if (!gatewayRes.ok || !safeCheckoutUrl) {
-      return {
-        status: 502,
-        body: {
-          ok: false,
-          configured: true,
-          message:
-            'Impossible de générer la session de paiement pour le moment. Votre demande reste enregistrée.',
-        },
-      };
-    }
-
-    return {
-      status: 200,
-      body: {
-        ok: true,
-        configured: true,
-        checkoutUrl: safeCheckoutUrl,
-        token: typeof data.token === 'string' ? data.token : typeof data.tokenPay === 'string' ? data.tokenPay : '',
-      },
-    };
-  } catch {
-    return {
-      status: 504,
-      body: {
-        ok: false,
-        configured: true,
-        message: 'Délai dépassé lors de la création de la session de paiement.',
-      },
-    };
-  }
 }
 
 export async function handleVerifyDeposit(params: {
